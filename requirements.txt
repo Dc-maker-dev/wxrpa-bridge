@@ -1,0 +1,8 @@
+pywinauto==0.6.9
+comtypes==1.5.0
+PyAutoGUI==0.9.54
+pycryptodome==4.8.0
+pillow==13.0.0
+pywin32==312
+# 可选：只在找不到 Lucia 窗口、需要自动打开聊天窗口时才会用到（Navigator.open_seperate_dialog_window）
+pywechat127==1.9.8

@@ -57,3 +57,11 @@ wxrpa_bridge.py  ── UIA (pywinauto) ──►  微信独立聊天窗口（�
 - **连发太快会被吞**：`MIN_SEND_GAP = 0.8s`，发送后到列表里验证，失败重试。
 - **日志编码**：stdout 需 `utf-8`，否则含 emoji 的消息会把 worker 线程弄崩。
 - **重启后消息补回**：`last_text.txt` 记录最后看到的文本；`own_sent.json` 记住自己刚发的话，避免把自说自话当成她发来的。
+
+## 媒体消息
+
+- **收到图片**（`ChatBubbleReferItemView` 文本「图片」）：`wxrpa_media` 找对应 `.dat`（V2：AES-128-ECB + XOR；解出 `wxgf` 时抽 HEVC 用 ffmpeg 取第一帧）或微信 `ImageTemp` 明文 wxgf 临时文件 → `describe_image.py` 识图 → 文本描述入队。
+- **收到表情包**（文本「动画表情 [标签]」）：`cache/*/Emoticon/*/*` 是 AES-128-CBC（key=IV），key = md5(f"{seed}{wxid}EMOTICON") hex 前 16B（seed 从 Weixin.exe 内存扫，缓存到 `emoticon_key.txt`）→ 解出 png/gif/wxgf → 识图。
+- **收到文件**（`ChatBubbleItemView` 文本「文件\n名字[\n状态]」）：状态会反复变（对方上传中/未下载/下载中）——过滤中间态，只在就绪时入队一次；文件落盘在 `msg/file/<YYYY-MM>/<名字>`。
+- **发文件给对方**：模拟 iLink 上传链：`getuploadurl` 返回本地 `/dwell/upload?filekey=…` → 收 AES‑ECB 密文解密存 outbox → `sendmessage` type 4 `file_item` → worker 剪贴板 CF_HDROP + Ctrl+V + Alt+S 发出并验证。
+

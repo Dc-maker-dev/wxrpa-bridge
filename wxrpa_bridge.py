@@ -17,6 +17,7 @@ import queue
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 import pyautogui  # noqa: E402
 import comtypes  # noqa: E402
@@ -53,6 +54,8 @@ LAST_TEXT_FILE = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'la
 HEARTBEAT_FILE = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'heartbeat.txt')
 PID_FILE = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'bridge.pid')
 OWN_SENT_FILE = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'own_sent.json')
+OUTBOX_DIR = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'outbox')
+_uploads: dict = {}  # iLink 上传模拟：filekey -> {aeskey, path}
 
 
 def save_own_sent():
@@ -279,6 +282,55 @@ def do_send(text: str):
     raise RuntimeError("send not verified after 3 attempts")
 
 
+def _set_file_clipboard(paths):
+    """把文件放进剪贴板（CF_HDROP），供 Ctrl+V 粘贴到微信输入框。"""
+    import ctypes as C
+    import win32clipboard as wc
+
+    class DROPFILES(C.Structure):
+        _fields_ = [("pFiles", C.c_uint), ("x", C.c_long), ("y", C.c_long), ("fNC", C.c_int), ("fWide", C.c_bool)]
+
+    df = DROPFILES()
+    df.pFiles = C.sizeof(DROPFILES)
+    df.fWide = True
+    files = "\0".join(p.replace("/", "\\") for p in paths)
+    data = files.encode("utf-16-le") + b"\0\0"
+    wc.OpenClipboard()
+    try:
+        wc.EmptyClipboard()
+        wc.SetClipboardData(wc.CF_HDROP, bytes(df) + data)
+    finally:
+        wc.CloseClipboard()
+
+
+def do_send_file(path: str, fname: str = None):
+    """剪贴板贴文件进微信输入框，Alt+S 发送，验证列表里出现文件名。"""
+    if dialog is None:
+        raise RuntimeError("no dialog")
+    fname = fname or _os.path.basename(path)
+    fresh_chat_list().children()
+    _set_file_clipboard([path])
+    dialog.set_focus()
+    time.sleep(0.25)
+    input_edit.set_focus()
+    time.sleep(0.1)
+    pyautogui.hotkey("ctrl", "v")
+    time.sleep(0.8)
+    pyautogui.hotkey("alt", "s")
+    for _ in range(15):
+        time.sleep(0.4)
+        try:
+            texts = [it.window_text() for it in fresh_chat_list().children()]
+        except Exception:
+            texts = []
+        if any((fname in t) and ("文件" in t) for t in texts):
+            own_sent.append("FILE:" + fname)
+            save_own_sent()
+            park_window()
+            return
+    raise RuntimeError("file send not verified: " + fname)
+
+
 _diag = {"at": 0.0, "n": 0, "tail": []}
 
 
@@ -331,10 +383,44 @@ def read_new():
         else:
             # 图片 / 表情包 / 文件等非文字消息
             log(f"non-text item cls={cls} text={text!r}")
-            if (text in ("图片", "[图片]")) or ("image" in (cls or "").lower()):
+            if text.startswith("动画表情"):
+                threading.Thread(target=_handle_sticker, args=(cls, text), daemon=True).start()
+            elif cls == "mmui::ChatBubbleItemView" and text.startswith("文件"):
+                _handle_file_item(text)
+            elif (text in ("图片", "[图片]")) or ("image" in (cls or "").lower()):
                 threading.Thread(target=_handle_image, args=(cls, text), daemon=True).start()
             else:
                 enqueue(f"[{text or '图片或表情'}]", cls)
+
+
+def _handle_sticker(cls, text):
+    """收到表情包：等新的表情缓存文件 → 解密 → 识图 → 描述入队。"""
+    trigger = time.time()
+    tag = text.replace("动画表情", "").strip()
+    label = f"（微信标签：{tag}）" if tag else ""
+    try:
+        import wxrpa_media
+        caption = wxrpa_media.caption_newest_emoticon(trigger)
+        if caption:
+            enqueue(f"[她发了一个表情包{label}，画面内容：{caption}]", "表情包识图")
+            return
+    except Exception as e:
+        log("sticker caption err:", repr(e)[:200])
+    enqueue(f"[{text}]", cls)
+
+
+def _handle_file_item(text):
+    """文件消息：UIA 文本会反复变（对方上传中→未下载→下载中→最终文件名），只在就绪时入队一次。"""
+    parts = [ln.strip() for ln in text.split("\n") if ln.strip()]
+    name = parts[1] if len(parts) >= 2 else "未知文件"
+    status = " ".join(parts[2:])
+    if any(k in status for k in ("上传中", "未下载", "下载中", "进度")):
+        return  # 还没就绪
+    if ("FILE:" + name) in own_sent:
+        own_sent.remove("FILE:" + name)
+        save_own_sent()
+        return
+    enqueue(f"[她发来一个文件：{name}]", "文件")
 
 
 def _handle_image(cls, text):
@@ -381,7 +467,11 @@ def worker():
                     gap = MIN_SEND_GAP - (time.time() - last_send_at)
                     if gap > 0:
                         time.sleep(gap)
-                    if "image" in req:
+                    if "file" in req:
+                        fpath, fname = req["file"]
+                        do_send_file(fpath, fname)
+                        log("file sent:", fname[:60])
+                    elif "image" in req:
                         send_image(dialog, chat_list, input_edit, req["image"], req["mime"], seen_ids, park_window)
                         log("image sent")
                         prev_snapshot = take_snapshot()  # 自己发的图别当成她发来的
@@ -437,10 +527,50 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    def _handle_upload(self):
+        """/dwell/upload?filekey=xxx —— 模拟 iLink CDN 上传：接 AES-ECB 密文，解密后存文件。"""
+        from Crypto.Cipher import AES
+        q = parse_qs(urlparse(self.path).query)
+        filekey = (q.get("filekey") or [""])[0]
+        meta = _uploads.get(filekey)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        raw = self.rfile.read(length) if length else b""
+        if not meta or not raw:
+            self._json(400, {"ret": -1, "errmsg": "unknown upload"})
+            return
+        try:
+            key = bytes.fromhex(meta["aeskey"])[:16]
+            dec = AES.new(key, AES.MODE_ECB).decrypt(raw)
+            pad = dec[-1]
+            if 1 <= pad <= 16 and dec[-pad:] == bytes([pad]) * pad:
+                dec = dec[:-pad]
+            _os.makedirs(OUTBOX_DIR, exist_ok=True)
+            path = _os.path.join(OUTBOX_DIR, filekey + ".bin")
+            with open(path, "wb") as f:
+                f.write(dec)
+            meta["path"] = path
+        except Exception as e:
+            log("upload decrypt failed:", repr(e)[:120])
+            self._json(400, {"ret": -1, "errmsg": "decrypt failed"})
+            return
+        log("upload received: filekey=%s size=%d" % (filekey[:12], len(dec)))
+        body = b"ok"
+        self.send_response(200)
+        self.send_header("x-encrypted-param", filekey)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         path = self.path.split("?")[0]
         if path == "/dwell/send-image":
             receive_image(self, SENDER_ID, send_q)
+            return
+        if path == "/dwell/upload":
+            self._handle_upload()
             return
         body = self._read_body()
 
@@ -464,13 +594,51 @@ class Handler(BaseHTTPRequestHandler):
                 for it in items
                 if int(it.get("type") or 0) == 1
             )
-            if not text.strip():
-                self._json(200, {"ret": -1, "errmsg": "empty text"})
+            if text.strip():
+                req = {"text": text, "ev": threading.Event(), "ok": False}
+                send_q.put(req)
+                ok = req["ev"].wait(timeout=40)
+                self._json(200, {"ret": 0 if (ok and req.get("ok")) else -1, "errmsg": "" if ok else "timeout"})
                 return
-            req = {"text": text, "ev": threading.Event(), "ok": False}
-            send_q.put(req)
-            ok = req["ev"].wait(timeout=40)
-            self._json(200, {"ret": 0 if (ok and req.get("ok")) else -1, "errmsg": "" if ok else "timeout"})
+            # 媒体消息：文件(type 4) / 图片(type 2) —— 走上面 /dwell/upload 接住的本地文件
+            for it in items:
+                t = int(it.get("type") or 0)
+                if t == 4:
+                    fi = it.get("file_item") or {}
+                    qparam = str(((fi.get("media") or {}).get("encrypt_query_param") or ""))
+                    fname = str(fi.get("file_name") or "file")
+                    meta = _uploads.get(qparam)
+                    if not meta or not meta.get("path") or not _os.path.exists(meta["path"]):
+                        self._json(200, {"ret": -1, "errmsg": "file not uploaded"})
+                        return
+                    import shutil
+                    dst_dir = _os.path.join(OUTBOX_DIR, qparam)
+                    _os.makedirs(dst_dir, exist_ok=True)
+                    dst = _os.path.join(dst_dir, _os.path.basename(fname) or "file")
+                    try:
+                        shutil.copyfile(meta["path"], dst)
+                    except OSError:
+                        dst = meta["path"]
+                    req = {"file": (dst, fname), "ev": threading.Event(), "ok": False}
+                    send_q.put(req)
+                    ok = req["ev"].wait(timeout=120)
+                    self._json(200, {"ret": 0 if (ok and req.get("ok")) else -1, "errmsg": "" if ok else "timeout"})
+                    return
+                if t == 2:
+                    ii = it.get("image_item") or {}
+                    qparam = str(((ii.get("media") or {}).get("encrypt_query_param") or ""))
+                    meta = _uploads.get(qparam)
+                    if not meta or not meta.get("path") or not _os.path.exists(meta["path"]):
+                        self._json(200, {"ret": -1, "errmsg": "image not uploaded"})
+                        return
+                    data = open(meta["path"], "rb").read()
+                    mime = "png" if data[:4] == b"\x89PNG" else ("webp" if data[:4] == b"RIFF" else "jpeg")
+                    req = {"image": data, "mime": mime, "ev": threading.Event(), "ok": False}
+                    send_q.put(req)
+                    ok = req["ev"].wait(timeout=90)
+                    self._json(200, {"ret": 0 if (ok and req.get("ok")) else -1, "errmsg": "" if ok else "timeout"})
+                    return
+            self._json(200, {"ret": -1, "errmsg": "empty text"})
             return
 
         if path == "/ilink/bot/getconfig":
@@ -480,7 +648,15 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ret": 0})
             return
         if path == "/ilink/bot/getuploadurl":
-            self._json(200, {"ret": 0})
+            filekey = str(body.get("filekey") or "")
+            aeskey = str(body.get("aeskey") or "")
+            if not filekey or len(aeskey) != 32:
+                self._json(200, {"ret": -1, "errmsg": "bad upload request"})
+                return
+            _uploads[filekey] = {"aeskey": aeskey, "media_type": int(body.get("media_type") or 0), "path": None}
+            self._json(200, {"ret": 0,
+                             "upload_full_url": "http://127.0.0.1:%d/dwell/upload?filekey=%s" % (PORT, filekey),
+                             "upload_param": filekey})
             return
 
         self._json(404, {"ret": -1, "errmsg": "not found"})

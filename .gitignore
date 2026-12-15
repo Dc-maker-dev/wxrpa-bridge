@@ -19,3 +19,6 @@ test_*.py
 t_send_http.py
 enum_win.py
 scan_key_out.txt
+outbox/
+emoticon_key.txt
+*.png

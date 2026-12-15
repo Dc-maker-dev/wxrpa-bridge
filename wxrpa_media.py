@@ -24,6 +24,8 @@ from Crypto.Util import Padding
 HERE = os.path.dirname(os.path.abspath(__file__))
 WECHAT_ROOT = r"D:\微信\xwechat_files"
 KEY_FILE = os.path.join(HERE, "image_aes_key.txt")
+EMOTICON_KEY_FILE = os.path.join(HERE, "emoticon_key.txt")
+EMOTICON_GLOB = os.path.join(WECHAT_ROOT, "*", "cache", "*", "Emoticon", "*", "*")
 MEDIA_DIR = os.path.join(HERE, "media")
 DESCRIBE_SCRIPT = r"D:\path\to\my-app\scripts\describe_image.py"
 
@@ -483,3 +485,179 @@ def caption_newest_image(trigger_ts: float, wait_s: float = 12.0):
     if not p and not tmp:
         _log("no image file found for message")
     return None
+
+
+# ---------------- 表情包（emoticon）----------------
+# 微信 4.x 表情缓存文件：AES-128-CBC，key=IV；key = md5(f"{seed}{wxid}EMOTICON") hex 解码前 16 字节。
+# seed 是账号级数字串（在 Weixin.exe 主进程内存里）；wxid 是数据目录名去掉 _xxxx 后缀。
+
+_EMO_MAGICS = (b"\x89PNG", b"GIF8", b"\xff\xd8\xff", b"wxgf", b"RIFF")
+_emo_key_cache = None
+
+
+def _newest_emoticon_once(trigger_ts, exclude=None):
+    cands = []
+    for p in glob.glob(EMOTICON_GLOB):
+        try:
+            mt = os.path.getmtime(p)
+        except OSError:
+            continue
+        if os.path.isfile(p) and mt >= trigger_ts - 15 and not (exclude and p in exclude):
+            cands.append((mt, p))
+    if cands:
+        cands.sort(reverse=True)
+        return cands[0][1]
+    return None
+
+
+def _emoticon_wxid():
+    try:
+        for sub in os.listdir(WECHAT_ROOT):
+            if sub.startswith("wxid_"):
+                return sub.rsplit("_", 1)[0] if "_" in sub else sub
+    except OSError:
+        pass
+    return ""
+
+
+def decrypt_emoticon(path, key):
+    try:
+        C = open(path, "rb").read()
+    except OSError:
+        return None
+    if not C or len(C) % 16:
+        return None
+    dec = AES.new(key, AES.MODE_CBC, key).decrypt(C)
+    pad = dec[-1]
+    if 0 < pad <= 16 and all(b == pad for b in dec[-pad:]):
+        body = dec[:-pad]
+        if body[:4] in _EMO_MAGICS:
+            return body
+    return None
+
+
+def _scan_emoticon_key():
+    """扫 Weixin.exe 主进程内存的数字串 seed → md5 派生 → 拿最新表情文件首块验证。"""
+    sample = _newest_emoticon_once(0)
+    if not sample:
+        return None
+    try:
+        c0 = open(sample, "rb").read(16)
+    except OSError:
+        return None
+    wxid = _emoticon_wxid()
+    seed_re = re.compile(rb"(?<![0-9])(\d{8,12})(?![0-9])")
+    for pid in _weixin_pids():
+        h = kernel32.OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, False, pid)
+        if not h:
+            continue
+        try:
+            seeds = set()
+            addr = 0
+            mbi = MEMORY_BASIC_INFORMATION()
+            while addr < 0x7FFFFFFFFFFF:
+                r = kernel32.VirtualQueryEx(h, ctypes.c_void_p(addr), ctypes.byref(mbi), ctypes.sizeof(mbi))
+                if not r:
+                    break
+                if (mbi.State == MEM_COMMIT and mbi.Protect != PAGE_NOACCESS
+                        and (mbi.Protect & PAGE_GUARD) == 0
+                        and mbi.Protect in (2, 4, 8, 16, 32, 64, 128)
+                        and 0 < mbi.RegionSize < 200 * 1024 * 1024):
+                    buf = ctypes.create_string_buffer(mbi.RegionSize)
+                    got = ctypes.c_size_t(0)
+                    if kernel32.ReadProcessMemory(h, ctypes.c_void_p(mbi.BaseAddress), buf, mbi.RegionSize, ctypes.byref(got)):
+                        data = buf.raw[:got.value]
+                        for m in seed_re.finditer(data):
+                            v = int(m.group(0))
+                            if 100_000_000 < v < 4_000_000_000:
+                                seeds.add(v)
+                nxt = addr + mbi.RegionSize
+                if nxt <= addr:
+                    break
+                addr = nxt
+            import hashlib
+            for s in seeds:
+                key = bytes.fromhex(hashlib.md5(f"{s}{wxid}EMOTICON".encode()).hexdigest())[:16]
+                try:
+                    dec = AES.new(key, AES.MODE_CBC, key).decrypt(c0)
+                except Exception:
+                    continue
+                if dec[:4] in _EMO_MAGICS:
+                    _log("emoticon key found, seed=", s, "wxid=", wxid)
+                    return key
+        finally:
+            kernel32.CloseHandle(h)
+    return None
+
+
+def find_emoticon_key(force=False):
+    global _emo_key_cache
+    if _emo_key_cache and not force:
+        return _emo_key_cache
+    if not force:
+        try:
+            k = bytes.fromhex(open(EMOTICON_KEY_FILE).read().strip())
+            if len(k) == 16:
+                sample = _newest_emoticon_once(0)
+                if sample and decrypt_emoticon(sample, k) is None:
+                    k = None
+                if k:
+                    _emo_key_cache = k
+                    return k
+        except (OSError, ValueError):
+            pass
+    k = _scan_emoticon_key()
+    if k:
+        _emo_key_cache = k
+        try:
+            with open(EMOTICON_KEY_FILE, "w") as f:
+                f.write(k.hex())
+        except OSError:
+            pass
+    return k
+
+
+def caption_newest_emoticon(trigger_ts: float, wait_s: float = 10.0):
+    """收到表情包消息后：等新的表情缓存文件 → AES-CBC 解密 → 识图 → 描述（失败 None）。"""
+    deadline = time.time() + wait_s
+    p = None
+    while time.time() < deadline:
+        with _claim_lock:
+            p = _newest_emoticon_once(trigger_ts, exclude=_claimed_files)
+        if p:
+            break
+        time.sleep(0.4)
+    if not p:
+        _log("no emoticon file found")
+        return None
+    with _claim_lock:
+        _claimed_files.add(p)
+    key = find_emoticon_key()
+    if not key:
+        _log("no emoticon key")
+        return None
+    dec = decrypt_emoticon(p, key)
+    if dec is None:
+        key = find_emoticon_key(force=True)
+        dec = decrypt_emoticon(p, key) if key else None
+    if dec is None:
+        _log("emoticon decrypt failed")
+        return None
+    fmt = _detect_fmt(dec)
+    _log("emoticon:", os.path.basename(p), len(dec), fmt)
+    if fmt == "wxgf":
+        jpg = wxgf_bytes_to_jpeg(dec)
+        if not jpg:
+            return None
+        return describe_image(jpg)
+    try:
+        os.makedirs(MEDIA_DIR, exist_ok=True)
+    except OSError:
+        pass
+    out = os.path.join(MEDIA_DIR, "emo-%d.%s" % (int(time.time()), fmt or "dat"))
+    try:
+        with open(out, "wb") as f:
+            f.write(dec)
+    except OSError:
+        return None
+    return describe_image(out)

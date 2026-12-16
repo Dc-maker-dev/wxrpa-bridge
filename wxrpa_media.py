@@ -356,7 +356,7 @@ def newest_image_temp(trigger_ts, wait_s=12.0):
 
 
 def wxgf_bytes_to_jpeg(data):
-    """wxgf (微信 HEVC 容器) → 抽 HEVC 流 → ffmpeg 第一帧 → jpg 路径（失败 None）。"""
+    """wxgf (微信 HEVC 容器) → 抽 HEVC 流 → ffmpeg 解码 → 选非白帧 → jpg 路径（失败 None）。"""
     if not data or data[:4] != b"wxgf":
         return None
     j = data.find(b"\x00\x00\x00\x01\x40\x01")  # VPS NAL 起点
@@ -368,16 +368,37 @@ def wxgf_bytes_to_jpeg(data):
         pass
     hevc = os.path.join(MEDIA_DIR, "tmp-%d.hevc" % int(time.time() * 1000))
     jpg = hevc[:-5] + ".jpg"
+    pattern = hevc[:-5] + "-f%02d.png"
     try:
         with open(hevc, "wb") as f:
             f.write(data[j:])
         r = subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-f", "hevc", "-i", hevc, "-frames:v", "1", jpg],
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "hevc", "-i", hevc, "-frames:v", "4", pattern],
             capture_output=True, timeout=60,
         )
-        if r.returncode != 0 or not os.path.exists(jpg) or os.path.getsize(jpg) == 0:
+        frames = sorted(glob.glob(hevc[:-5] + "-f*.png"))
+        if r.returncode != 0 or not frames:
             _log("ffmpeg hevc decode failed rc=", r.returncode, (r.stderr or b"")[-200:])
             return None
+        # 从剪贴板粘贴发出的图，微信转的 HEVC 第一帧可能是白帧、第二帧才是画面（2026-12-16 实证）；
+        # 取第一个非白帧，全白就退回第一帧。
+        chosen = None
+        try:
+            from PIL import Image
+            for path in frames:
+                try:
+                    with Image.open(path) as im:
+                        px = list(im.convert("L").resize((8, 8)).getdata())
+                    if sum(px) / len(px) < 250:
+                        chosen = path
+                        break
+                except Exception:
+                    continue
+        except Exception:
+            chosen = None
+        if not chosen:
+            chosen = frames[0]
+        os.replace(chosen, jpg)
         return jpg
     except Exception as e:
         _log("wxgf decode err:", repr(e)[:150])
@@ -387,6 +408,11 @@ def wxgf_bytes_to_jpeg(data):
             os.remove(hevc)
         except OSError:
             pass
+        for path in glob.glob(hevc[:-5] + "-f*.png"):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
 
 def wxgf_to_jpeg(wxgf_path):

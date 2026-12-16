@@ -101,16 +101,45 @@ def send_image(dialog, chat_list, input_edit, data, mime, seen_ids, park_window)
         time.sleep(0.55)
         if win32gui.GetForegroundWindow() != dialog.handle:
             raise RuntimeError('WeChat focus changed before sending the image')
-        pyautogui.hotkey('alt', 's')
-        deadline = time.monotonic() + 8
-        while time.monotonic() < deadline:
+
+        def image_listed():
             for item in reversed(chat_list.children()):
                 rid = item.element_info.runtime_id
                 if rid in before:
                     break
-                if 'Image' in item.class_name() or item.window_text() in ('[图片]', '图片'):
+                try:
+                    cls, txt = item.class_name(), item.window_text()
+                except Exception:
+                    continue
+                if 'Image' in cls or '图片' in txt:
                     seen_ids.add(rid)
-                    return
+                    return True
+            return False
+
+        # 粘贴的图可能还在加载：等输入框里真的出现草稿（最多 4 秒）再按发送。
+        ready_deadline = time.monotonic() + 4
+        while time.monotonic() < ready_deadline:
+            try:
+                if input_edit.wrapper_object().get_value().strip():
+                    break
+            except Exception:
+                pass
+            time.sleep(0.2)
+        # Alt+S 偶发被吞（图还在转圈时按下去）。12 秒内没在列表里看到图就重按一次；
+        # 若头一次其实已发出，输入框已清空，再按 Alt+S 是空操作，不会重发。
+        deadline = time.monotonic() + 12
+        last_press = 0.0
+        while time.monotonic() < deadline:
+            if time.monotonic() - last_press > 2.5:
+                if win32gui.GetForegroundWindow() != dialog.handle:
+                    dialog.set_focus()
+                    time.sleep(0.2)
+                pyautogui.hotkey('alt', 's')
+                last_press = time.monotonic()
+            if image_listed():
+                # 确认后别急着还剪贴板：微信还在从剪贴板取图上传，抢恢复会把大图变白（2026-12-16 实证）。
+                time.sleep(4)
+                return
             time.sleep(0.25)
         raise RuntimeError('WeChat did not confirm an image in the chat list')
     finally:

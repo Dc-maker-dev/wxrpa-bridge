@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 
@@ -254,6 +255,7 @@ def cmd_post(args):
     text = args.text or ""
     if not image:
         raise SystemExit("发图文动态必须带 --image")
+    image = os.path.abspath(image).replace("/", "\\")
     h = open_moments()
     w = _uia(h)
     # 1) 顶部相机「发表」
@@ -277,7 +279,7 @@ def cmd_post(args):
         time.sleep(0.3)
     if not dlg_h:
         raise RuntimeError("「选择文件」对话框没出现")
-    dlg = Desktop(backend="uia").window(handle=dlg_h).wrapper_object()
+    dlg = Desktop(backend="uia").window(handle=dlg_h)
     ed = dlg.child_window(auto_id="1148", control_type="Edit").wrapper_object()
     ed.set_edit_text(image)
     time.sleep(0.2)
@@ -290,7 +292,7 @@ def cmd_post(args):
         try:
             spec = w.child_window(auto_id="SnsPublishPanel")
             if spec.exists():
-                panel = spec.wrapper_object()
+                panel = spec
                 break
         except Exception:
             panel = None

@@ -1,6 +1,6 @@
 # wxrpa-bridge
 
-把 Windows 微信（4.1.8.107，UIA 可读）的独立聊天窗口包装成一个 **iLink 兼容端点**（`127.0.0.1:49330`），喂给 cyberboss 的 weixin 适配器；
+把 Windows 微信（4.1.15.56，UIA 可读；2026-12-18 从 4.1.8.107 升上来，4.1.8 被微信强制要求升级）的独立聊天窗口包装成一个 **iLink 兼容端点**（`127.0.0.1:49330`），喂给 cyberboss 的 weixin 适配器；
 并附带收图（V2 .dat / wxgf 解密 → ffmpeg 转帧 → 识图）和看门狗自愈。
 
 ## 架构
@@ -26,7 +26,7 @@ wxrpa_bridge.py  ── UIA (pywinauto) ──►  微信独立聊天窗口（�
 
 ## 依赖
 
-- Windows 微信 **4.1.8.107**（4.2 的 UIA 树不可见；4.1+ 需要系统「讲述人 Narrator」`RunningState=1` 且先开讲述人再启微信）
+- Windows 微信 **4.1.15.56**（4.2 的 UIA 树不可见，别升 4.2；4.1+ 需要系统「讲述人 Narrator」`RunningState=1` 且先开讲述人再启微信）
 - Python 3.13 虚拟环境：`pip install -r requirements.txt`
 - `ffmpeg` 在 PATH 里
 - 外部识图脚本 `describe_image.py`（deepseek 视觉，自己另放；在 `wxrpa_media.py` 顶部 `DESCRIBE_SCRIPT` 改路径）
@@ -64,4 +64,12 @@ wxrpa_bridge.py  ── UIA (pywinauto) ──►  微信独立聊天窗口（�
 - **收到表情包**（文本「动画表情 [标签]」）：`cache/*/Emoticon/*/*` 是 AES-128-CBC（key=IV），key = md5(f"{seed}{wxid}EMOTICON") hex 前 16B（seed 从 Weixin.exe 内存扫，缓存到 `emoticon_key.txt`）→ 解出 png/gif/wxgf → 识图。
 - **收到文件**（`ChatBubbleItemView` 文本「文件\n名字[\n状态]」）：状态会反复变（对方上传中/未下载/下载中）——过滤中间态，只在就绪时入队一次；文件落盘在 `msg/file/<YYYY-MM>/<名字>`。
 - **发文件给对方**：模拟 iLink 上传链：`getuploadurl` 返回本地 `/dwell/upload?filekey=…` → 收 AES‑ECB 密文解密存 outbox → `sendmessage` type 4 `file_item` → worker 剪贴板 CF_HDROP + Ctrl+V + Alt+S 发出并验证。
+
+## 语音条（发出，2026-12-18）
+
+- 微信 4.1.9+ 才有「发语音」；4.1.15.56 是**点一下「发语音」开始录**（不是按住），录完界面出现「发送语音」按钮，点它才发。
+- 声音走 **VB-Cable 虚拟声卡回环**：系统默认输入切到 `CABLE Output (VB-Audio Virtual Cable)`，把音频播进 `CABLE Input`（WASAPI），微信的「麦克风」就录到了 → 发出去成一条语音条。
+- 脚本：`D:\path\to\my-app\scripts\wx_voice_send.py --text "英文文本"`（用 wxrpa 的 venv python 跑）。它负责：TTS → 播 → 挪窗口（Lucia 窗口停屏幕外，鼠标点不到）→ 点「发语音」→ 点「发送语音」→ 恢复默认麦克风。
+- **自己发的语音条不能当成她的消息**：脚本发之前 POST `http://127.0.0.1:49330/internal/expect-own-voice {"count":1}`，桥在 `read_new` 里跳过下一条语音 item（`expect_own_voice` 计数）。不做这一步，桥会把语音条当 inbound 送给 cyberboss，可能把 turn gate 卡死（消息全被挡）。
+- 踩坑：ToDesk Virtual Audio 不是回环（播进去麦克风端听不到，只有底噪嗡嗡）；Windows「立体声混音」被禁用启用不了；VB-Cable 才是对的那根线。
 

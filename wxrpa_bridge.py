@@ -47,6 +47,7 @@ input_edit = None
 seen_ids: set = set()
 prev_snapshot = None  # 上次读到的整列 [(cls, text)]，按内容对齐去重
 own_sent: list = []  # 自己刚发出去的话，读回来时据此跳过
+expect_own_voice = 0  # 外部发语音脚本预告：接下来 N 条语音条是自己发的，不入队（避免当成她的消息）
 last_text = None  # 最近看到的一条文本消息（重连后据此补回断档期间的新消息）
 last_send_at = 0.0  # 上一条发出的时间
 import os as _os
@@ -346,7 +347,7 @@ def take_snapshot():
 
 
 def read_new():
-    global prev_snapshot, last_text
+    global prev_snapshot, last_text, expect_own_voice
     snap = take_snapshot()
     _diag["at"] = time.time()
     _diag["n"] = len(snap)
@@ -383,6 +384,10 @@ def read_new():
         else:
             # 图片 / 表情包 / 文件等非文字消息
             log(f"non-text item cls={cls} text={text!r}")
+            if ('语音' in (text or '')) and expect_own_voice > 0:
+                expect_own_voice -= 1
+                log("skip own voice item:", text)
+                continue
             if text.startswith("动画表情"):
                 threading.Thread(target=_handle_sticker, args=(cls, text), daemon=True).start()
             elif cls == "mmui::ChatBubbleItemView" and text.startswith("文件"):
@@ -565,7 +570,12 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
+        global expect_own_voice
         path = self.path.split("?")[0]
+        if path == "/internal/expect-own-voice":
+            body = self._read_body()
+            expect_own_voice += max(1, int(body.get("count") or 1))
+            return self._json(200, {"ok": True, "expect_own_voice": expect_own_voice})
         if path == "/dwell/send-image":
             receive_image(self, SENDER_ID, send_q)
             return

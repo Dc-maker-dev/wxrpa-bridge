@@ -280,10 +280,25 @@ def do_send(text: str):
         visible = bool(lines) and all(any(ln in r for r in recent) for ln in lines)
         if visible:
             # 发完立即把当前整列设为 baseline：自己刚发的东西（无论被拆成什么）都不再当她的新消息。
-            # 不再依赖 own_sent 的整段文本匹配（拆行后匹配不上，会把自己的话当她的消息再入队 → 重复回复）。
+            # own_sent / last_text 仍要按「行」记：桥被 watchdog 重启后 absorb_after_attach 走 process_text
+            # 靠 own_sent 认自己的话；watchdog 的抽查靠 last_text 和窗口最后一条比对（不更新会被误判 blind 重启）。
+            for ln in lines:
+                if ln not in own_sent:
+                    own_sent.append(ln)
+            if text not in own_sent:
+                own_sent.append(text)
+            save_own_sent()
             global prev_snapshot
             try:
                 prev_snapshot = take_snapshot()
+            except Exception:
+                pass
+            # last_text 必须 = watchdog 独立 probe 读到的「窗口最后一条 ChatTextItemView 的文本」，
+            # 否则 watchdog 每 60s 判一次 mismatch、两次就误重启桥（2026-12-18 23:00 起连环重启）。
+            try:
+                _vis = [it.window_text() for it in fresh_chat_list().children() if it.class_name() == "mmui::ChatTextItemView"]
+                if _vis:
+                    save_last_text(_vis[-1])
             except Exception:
                 pass
             park_window()

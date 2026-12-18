@@ -57,6 +57,7 @@ wxrpa_bridge.py  ── UIA (pywinauto) ──►  微信独立聊天窗口（�
 - **连发太快会被吞**：`MIN_SEND_GAP = 0.8s`，发送后到列表里验证，失败重试。
 - **日志编码**：stdout 需 `utf-8`，否则含 emoji 的消息会把 worker 线程弄崩。
 - **重启后消息补回**：`last_text.txt` 记录最后看到的文本；`own_sent.json` 记住自己刚发的话，避免把自说自话当成她发来的。
+- **4.1.15 换行拆条**：带 `\n` 的长消息在 4.1.15 里是「每行一个 ChatTextItemView」——整段 text 匹配不上（verify 永远失败 → 重试 3 次=重发；own_sent 整段也不匹配→自己的话被当她的消息再入队→重复回复）。do_send 按行验证，成功后立刻 `prev_snapshot = take_snapshot()` 刷 baseline（2026-12-18 事故）。
 
 ## 媒体消息
 

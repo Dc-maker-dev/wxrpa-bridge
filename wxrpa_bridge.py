@@ -270,13 +270,22 @@ def do_send(text: str):
         pyautogui.hotkey("alt", "s")
         time.sleep(0.5)
         # 验证：聊天列表的最后几条里有没有这句（没有=按键被吞了/没发出去）
+        # 4.1.15 起：带换行的长消息会被微信拆成每行一个 ChatTextItemView —— 整段永远匹配不上，
+        # 必须按行检查（否则 verify 永远失败 → 重试 3 遍 = 重复发送，且自己的话被当成她的消息，2026-12-18 事故）。
         try:
-            recent = [it.window_text() for it in fresh_chat_list().children() if it.class_name() == "mmui::ChatTextItemView"][-10:]
+            recent = [it.window_text() for it in fresh_chat_list().children() if it.class_name() == "mmui::ChatTextItemView"][-16:]
         except Exception:
             recent = []
-        if text in recent:
-            own_sent.append(text)  # 这条是自己发的，轮询读到时跳过
-            save_own_sent()
+        lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+        visible = bool(lines) and all(any(ln in r for r in recent) for ln in lines)
+        if visible:
+            # 发完立即把当前整列设为 baseline：自己刚发的东西（无论被拆成什么）都不再当她的新消息。
+            # 不再依赖 own_sent 的整段文本匹配（拆行后匹配不上，会把自己的话当她的消息再入队 → 重复回复）。
+            global prev_snapshot
+            try:
+                prev_snapshot = take_snapshot()
+            except Exception:
+                pass
             park_window()
             return
         log(f"send verify failed (attempt {attempt + 1}): {text[:40]!r}")

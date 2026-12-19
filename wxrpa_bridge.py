@@ -16,6 +16,7 @@ import json
 import queue
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -49,6 +50,7 @@ prev_snapshot = None  # 上次读到的整列 [(cls, text)]，按内容对齐去
 own_sent: list = []  # 自己刚发出去的话，读回来时据此跳过
 expect_own_voice = 0  # 外部发语音脚本预告：接下来 N 条语音条是自己发的，不入队（避免当成她的消息）
 last_text = None  # 最近看到的一条文本消息（重连后据此补回断档期间的新消息）
+recent_texts: "deque[str]" = deque(maxlen=64)  # 最近已入队的文本，防止 resync 兜底重复入队
 last_send_at = 0.0  # 上一条发出的时间
 import os as _os
 LAST_TEXT_FILE = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'last_text.txt')
@@ -163,6 +165,9 @@ def process_text(text: str):
         own_sent.remove(text)
         save_own_sent()
         return
+    if text in recent_texts:
+        return
+    recent_texts.append(text)
     enqueue(text, "文本")
 
 
@@ -196,7 +201,15 @@ def absorb_after_attach():
             idx = i
             break
     if idx is None:
-        log("reattach: last_text not found in list, skip to avoid flood")
+        # 4.1.15 的 UIA 消息列表是虚拟化的：只返回视口内的 item，一条超长消息会占满窗口把旧消息挤出去，
+        # 于是 last_text 锚点不在列表里。直接 skip 会把断档期间她发的长消息永久丢掉（2026-12-19 事故），
+        # 所以补一次：若最后一条既不是 last_text 也不是自己发过的，就当断档期间的新消息入队。
+        t = texts[-1]
+        if t != last_text and t not in own_sent and t not in recent_texts:
+            log("reattach: anchor missing, take last text=%r" % t[:40])
+            process_text(t)
+        else:
+            log("reattach: last_text not found in list, skip to avoid flood")
     else:
         for t in texts[idx + 1:]:
             process_text(t)
@@ -394,7 +407,15 @@ def read_new():
                     idx = i
                     break
         if idx is None:
-            log("snapshot no overlap & no anchor, resync baseline n=%d" % len(snap))
+            # 视口里只剩 1~N 条对不上的（长消息把旧消息挤出虚拟列表）。整列丢弃会把她的新消息吞掉，
+            # 改成只兜底看一眼最后一条文本：不是 last_text、不是自己发过的、最近没入过队 → 当新消息。
+            texts = [t for c, t in snap if c == "mmui::ChatTextItemView"]
+            if texts and texts[-1] != last_text and texts[-1] not in own_sent and texts[-1] not in recent_texts:
+                log("snapshot no overlap & no anchor, take last text=%r" % texts[-1][:40])
+                process_text(texts[-1])
+                save_last_text(texts[-1])
+            else:
+                log("snapshot no overlap & no anchor, resync baseline n=%d" % len(snap))
             return
         k = idx + 1
     for cls, text in snap[k:]:

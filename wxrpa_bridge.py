@@ -165,10 +165,8 @@ def process_text(text: str):
         own_sent.remove(text)
         save_own_sent()
         return
-    if text in recent_texts:
-        return
-    recent_texts.append(text)
     enqueue(text, "文本")
+    recent_texts.append(text)
 
 
 def fresh_chat_list():
@@ -205,7 +203,7 @@ def absorb_after_attach():
         # 于是 last_text 锚点不在列表里。直接 skip 会把断档期间她发的长消息永久丢掉（2026-12-19 事故），
         # 所以补一次：若最后一条既不是 last_text 也不是自己发过的，就当断档期间的新消息入队。
         t = texts[-1]
-        if t != last_text and t not in own_sent and t not in recent_texts:
+        if t != last_text and t not in own_sent:
             log("reattach: anchor missing, take last text=%r" % t[:40])
             process_text(t)
         else:
@@ -410,7 +408,7 @@ def read_new():
             # 视口里只剩 1~N 条对不上的（长消息把旧消息挤出虚拟列表）。整列丢弃会把她的新消息吞掉，
             # 改成只兜底看一眼最后一条文本：不是 last_text、不是自己发过的、最近没入过队 → 当新消息。
             texts = [t for c, t in snap if c == "mmui::ChatTextItemView"]
-            if texts and texts[-1] != last_text and texts[-1] not in own_sent and texts[-1] not in recent_texts:
+            if texts and texts[-1] != last_text and texts[-1] not in own_sent:
                 log("snapshot no overlap & no anchor, take last text=%r" % texts[-1][:40])
                 process_text(texts[-1])
                 save_last_text(texts[-1])

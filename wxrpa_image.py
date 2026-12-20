@@ -18,7 +18,7 @@ RELAY_ENV = Path(os.environ['WXRPA_RELAY_ENV']) if os.environ.get('WXRPA_RELAY_E
 
 def authorized(header):
     if RELAY_ENV is None:
-        return False
+        return True  # 没配 WXRPA_RELAY_ENV 就不鉴权（桥只监听 127.0.0.1）
     try:
         value = re.search(r'^\s*RELAY_SECRET\s*=\s*(.+?)\s*$', RELAY_ENV.read_text(encoding='utf-8-sig'), re.M)
     except OSError:

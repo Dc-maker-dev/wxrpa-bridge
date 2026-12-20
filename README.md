@@ -61,7 +61,7 @@ wxrpa_bridge.py  ── UIA (pywinauto) ──►  微信独立聊天窗口（�
 | `wxrpa_bridge.py` | `PORT` | 桥监听端口，默认 49330 |
 | `wxrpa_media.py` | `WECHAT_ROOT` | 微信文件根目录（如 `D:\微信\xwechat_files`） |
 | `wxrpa_media.py` | 环境变量 `WXRPA_DESCRIBE_SCRIPT` | 可选：覆盖识图脚本路径（默认用同目录 `describe_image.py`） |
-| `wxrpa_image.py` | 环境变量 `WXRPA_RELAY_ENV` | 可选：指向一个含 `RELAY_SECRET=...` 的 .env 文件，用于 `/dwell/send-image` 发图鉴权；不设则该接口不校验 |
+| `wxrpa_image.py` | 环境变量 `WXRPA_RELAY_ENV` | 可选：指向一个含 `RELAY_SECRET=...` 的 .env 文件，用于 `/dwell/send-image` 发图鉴权；不设则不鉴权（仅 127.0.0.1） |
 | cyberboss 侧 | `~/.cyberboss/accounts/<account>.json` 的 `baseUrl` | 指向 `http://127.0.0.1:49330` |
 
 ## 踩过的坑

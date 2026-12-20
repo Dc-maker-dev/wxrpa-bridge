@@ -382,7 +382,7 @@ def take_snapshot():
 
 
 def read_new():
-    global prev_snapshot, last_text, expect_own_voice
+    global prev_snapshot, last_text, expect_own_voice, _plain_sticker
     snap = take_snapshot()
     _diag["at"] = time.time()
     _diag["n"] = len(snap)
@@ -432,13 +432,33 @@ def read_new():
                 log("skip own voice item:", text)
                 continue
             if text.startswith("动画表情"):
-                threading.Thread(target=_handle_sticker, args=(cls, text), daemon=True).start()
+                if text.strip() == "动画表情":
+                    # 4.1.15 表情包先以无标签占位出现、随后变成「动画表情 [标签]」，
+                    # 两次都被快照当新 item → 同一个表情入队两遍（2026-12-19 00:03）。
+                    # 占位版先压着，等带标签的版本；万一一直没有标签，worker 里超时兜底。
+                    _plain_sticker = (cls, time.time())
+                    log("sticker placeholder, wait for tag")
+                else:
+                    _plain_sticker = None
+                    threading.Thread(target=_handle_sticker, args=(cls, text), daemon=True).start()
             elif cls == "mmui::ChatBubbleItemView" and text.startswith("文件"):
                 _handle_file_item(text)
             elif (text in ("图片", "[图片]")) or ("image" in (cls or "").lower()):
                 threading.Thread(target=_handle_image, args=(cls, text), daemon=True).start()
             else:
                 enqueue(f"[{text or '图片或表情'}]", cls)
+
+
+_plain_sticker = None  # (cls, ts)：只有「动画表情」没标签的占位 item，等标签或超时处理
+
+
+def _flush_plain_sticker():
+    global _plain_sticker
+    if _plain_sticker and time.time() - _plain_sticker[1] >= 3.0:
+        cls, _ = _plain_sticker
+        _plain_sticker = None
+        log("sticker placeholder timeout, handle plain")
+        threading.Thread(target=_handle_sticker, args=(cls, "动画表情"), daemon=True).start()
 
 
 def _handle_sticker(cls, text):
@@ -550,6 +570,7 @@ def worker():
             except Exception as e2:
                 log("re-attach failed:", repr(e2)[:160])
                 time.sleep(2)
+        _flush_plain_sticker()
         time.sleep(POLL_INTERVAL)
 
 

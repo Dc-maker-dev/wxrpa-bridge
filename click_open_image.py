@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """click_open_image.py — 把 Lucia 窗口临时挪回屏幕内，鼠标点一下图片气泡看大图
 （让微信把 AES key 载入内存），点完立刻把窗口挪回屏幕外，扫 key → 解密 → 识图。"""
+import os
 import sys
 import time
 import win32gui
 import win32con
 from pywinauto import Desktop
 
-sys.path.insert(0, r"D:\path\to\wxrpa-bridge")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 

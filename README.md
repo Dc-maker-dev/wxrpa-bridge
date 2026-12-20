@@ -2,7 +2,12 @@
 
 把 Windows 微信（4.1.15.56，UIA 可读）的**独立聊天窗口**包装成一个 **iLink 兼容 HTTP 端点**（默认 `127.0.0.1:49330`），供 [cyberboss](https://github.com/WenXiaoWendy/cyberboss) 的 weixin 适配器接入；并附带收图（.dat 解密 → 识图）、收表情包、收文件、发文件、发语音条，以及看门狗自愈。
 
-> 想从零把自己的微信小号接进来？看 **[docs/SETUP.md](docs/SETUP.md)**（从装微信到跑通第一条消息的完整步骤）。
+> 想从零把自己的微信小号接进来？看下面这几篇教程（建议按顺序读）：
+>
+> - **[docs/SETUP.md](docs/SETUP.md)** — 安装微信 4.1.15 + 开讲述人 + 改配置 + 跑桥 + 验证（从零到第一条消息）
+> - **[docs/CYBERBOSS.md](docs/CYBERBOSS.md)** — 装 Cyberboss、配 `.env`、把 `baseUrl` 指到本桥、启动与微信内命令
+> - **[docs/VOICE.md](docs/VOICE.md)** — 语音条：Fish TTS + VB-Cable 虚拟声卡回环 + 发语音脚本（`voice/`）
+> - **[docs/MOMENTS.md](docs/MOMENTS.md)** — 朋友圈：读/发/赞/评/回复（`wxrpa_moments.py`）
 
 ## 架构
 
@@ -23,7 +28,8 @@ wxrpa_bridge.py  ── UIA (pywinauto) ──►  微信独立聊天窗口（�
 | `wxrpa_media.py` | 收到图片/表情包后的解密与识图：`.dat`（V2 = AES-128-ECB + 尾段单字节 XOR；解出 `wxgf` 则抽 HEVC 流 → ffmpeg 第一帧）；表情缓存是 AES-128-CBC（key=IV，seed 从 Weixin.exe 内存扫，缓存到 `emoticon_key.txt`）。AES key 从 Weixin.exe 进程内存扫，缓存到 `image_aes_key.txt`（重登会变，失效自动重扫）。 |
 | `wxrpa_watchdog.py` | 看门狗：`heartbeat.txt` 心跳（>75s 不更新 → 重启桥）+ 端口检查 + 每 60s 用独立新进程抽查聊天窗口最后一条与桥内 `last_text` 是否一致（连续 2 次不一致 → 重启桥）。桥重启后靠 `last_text.txt` 把断档期间的消息补回来。 |
 | `wxrpa_image.py` | `/dwell/send-image`：把外部发来的 data-url 图片贴进微信输入框（剪贴板 + Ctrl+V + Alt+S）发出去。 |
-| `wxrpa_moments.py` | （可选）微信朋友圈：`list` / `post` / `like` / `comment` / `shot`。 |
+| `wxrpa_moments.py` | 微信朋友圈：`list` / `post` / `like` / `comment` / `reply` / `shot`。详细教程见 [docs/MOMENTS.md](docs/MOMENTS.md)。 |
+| `voice/` | 发语音条示例脚本（`wx_voice_send.py` + `fish_tts.py` + `requirements-voice.txt`）。详细教程见 [docs/VOICE.md](docs/VOICE.md)。 |
 | `click_open_image.py` / `try_open_image.py` / `pwshot.py` | 调试小工具（点开图片气泡 / UIA Invoke / 截屏）。 |
 
 ## 依赖
@@ -79,8 +85,10 @@ wxrpa_bridge.py  ── UIA (pywinauto) ──►  微信独立聊天窗口（�
 
 ## 语音条（发出）
 
+全文见 **[docs/VOICE.md](docs/VOICE.md)**（VB-Cable 安装、Fish TTS 配置、脚本用法与踩坑）。要点：
+
 - 微信 4.1.9+ 才有「发语音」；4.1.15.56 是**点一下「发语音」开始录**（不是按住），录完界面出现「发送语音」按钮，点它才发。
 - 声音走 **VB-Cable 虚拟声卡回环**：系统默认输入切到 `CABLE Output (VB-Audio Virtual Cable)`，把音频播进 `CABLE Input`（WASAPI），微信的「麦克风」就录到了 → 发出去成一条语音条。
-- 示例脚本（不在本仓库）：`wx_voice_send.py --text "英文文本"`（用本仓库 venv 的 python 跑），流程：TTS → 播 → 挪窗口 → 点「发语音」→ 点「发送语音」→ 恢复默认麦克风。
+- 仓库自带通用脚本：`voice/wx_voice_send.py --text "英文文本"`（环境变量 `FISH_API_KEY` 必填），流程：TTS → 播 → 挪窗口 → 点「发语音」→ 点「发送语音」→ 恢复默认麦克风。
 - **自己发的语音条不能当成对方的消息**：脚本发之前 POST `http://127.0.0.1:49330/internal/expect-own-voice {"count":1}`，桥在 `read_new` 里跳过下一条语音 item（`expect_own_voice` 计数）。不做这一步，桥会把语音条当 inbound 送给 cyberboss，可能把消息闸门卡死（消息全被挡）。
 - 踩坑：ToDesk Virtual Audio 不是回环（播进去麦克风端听不到，只有底噪嗡嗡）；Windows「立体声混音」常被禁用；VB-Cable 才是对的那根线。TTS 原文件峰值偏低（约 -6dB）时，回环后被微信再压一遍会发糊——播放前先做峰值归一化。

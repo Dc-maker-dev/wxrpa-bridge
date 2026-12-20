@@ -178,3 +178,11 @@ A：微信 4.1.9+ 支持「发语音」。本仓库不包含发语音的脚本�
 
 **Q：会不会封号？**
 A：这是基于 UI 自动化的非官方方式，微信随时可能调整。请用小号、只做正常聊天用途、不要高频群发。
+
+---
+
+## 下一步
+
+- 接上 Cyberboss（让消息真的有人回）：[docs/CYBERBOSS.md](CYBERBOSS.md)
+- 让 AI 发语音条：[docs/VOICE.md](VOICE.md)
+- 让 AI 发/看朋友圈：[docs/MOMENTS.md](MOMENTS.md)

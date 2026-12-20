@@ -1,0 +1,7 @@
+numpy
+sounddevice
+soundfile
+pycaw
+# 下面这些在 wxrpa-bridge 的 requirements.txt 里已经有了，装进同一个 venv
+# pywinauto==0.6.9
+# pywin32==312

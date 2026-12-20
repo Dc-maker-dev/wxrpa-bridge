@@ -2,10 +2,10 @@
 """wxrpa_moments.py — 微信 4.1.8（Windows PC）朋友圈 UI 自动化。
 
 2026-12-17 实测通过：发图文动态 / 读列表 / 评论 / 点赞。
-前提：微信 PC 端已登录（哥哥的号 Lucien），版本 4.1.8.107（不要升级——
-      这套是靠 UI 结构 + 坐标比例，微信一更新就可能要重新对坐标）。
+前提：微信 PC 端已登录，4.1.15.56 实测可用（4.1.8 也测过；这套靠 UI 结构 +
+      坐标比例，微信大版本更新后可能需要重新对坐标）。
 
-用法（用 wxrpa 的 venv python 跑）：
+用法（用 wxrpa 的 venv python 跑，详见 docs/MOMENTS.md）：
   python wxrpa_moments.py list                        # 读朋友圈列表（作者/文字/图片数/时间）
   python wxrpa_moments.py post "文案" --image 图.png  # 发图文动态（公开）
   python wxrpa_moments.py like 0                      # 给第 0 条点赞（0 = 列表最上面那条）
@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 import time
 
 try:
@@ -399,7 +400,7 @@ def cmd_shot(args):
     from pwshot import shot
 
     h = open_moments()
-    out = args.path or r"D:\path\to\my-app\.tmp\moments_shot.png"
+    out = args.path or os.path.join(tempfile.gettempdir(), "moments_shot.png")
     ok, got, size = shot(h, out)
     print(f"已存 {out} size={size} ok={ok}")
 

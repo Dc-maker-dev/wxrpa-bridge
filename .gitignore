@@ -22,3 +22,4 @@ scan_key_out.txt
 outbox/
 emoticon_key.txt
 *.png
+voice/voice_out/

@@ -93,3 +93,7 @@ wxrpa_bridge.py  ── UIA (pywinauto) ──►  微信独立聊天窗口（�
 - 仓库自带通用脚本：`voice/wx_voice_send.py --text "英文文本"`（环境变量 `FISH_API_KEY` 必填），流程：TTS → 播 → 挪窗口 → 点「发语音」→ 点「发送语音」→ 恢复默认麦克风。
 - **自己发的语音条不能当成对方的消息**：脚本发之前 POST `http://127.0.0.1:49330/internal/expect-own-voice {"count":1}`，桥在 `read_new` 里跳过下一条语音 item（`expect_own_voice` 计数）。不做这一步，桥会把语音条当 inbound 送给 cyberboss，可能把消息闸门卡死（消息全被挡）。
 - 踩坑：ToDesk Virtual Audio 不是回环（播进去麦克风端听不到，只有底噪嗡嗡）；Windows「立体声混音」常被禁用；VB-Cable 才是对的那根线。TTS 原文件峰值偏低（约 -6dB）时，回环后被微信再压一遍会发糊——播放前先做峰值归一化。
+
+## 许可证
+
+[MIT](LICENSE)

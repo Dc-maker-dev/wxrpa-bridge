@@ -38,7 +38,24 @@ Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File 
 
 ### 1.2 安装微信 4.1.15.56 并登录小号
 
-安装后**不要点升级**（升到 4.2 就接不上了）。
+**下载官方安装包**（腾讯 CDN 直链，256,569,752 字节，2026-10 的包）：
+
+```
+https://dldir1v6.qq.com/weixin/Universal/Windows/WeChatWin_4.1.15.exe
+```
+
+下载后先校验 SHA-256，确认没下错版本（PowerShell）：
+
+```powershell
+Get-FileHash .\WeChatWin_4.1.15.exe -Algorithm SHA256
+# 应该等于：
+# 4422BAD98617DD095005C7879B2190F188FFA9AD6ABF79E075358CF981A3D9E4
+```
+
+双击运行安装。装完在微信「设置 → 关于微信」里确认版本号是 **4.1.15.56**。
+
+- 如果直链哪天失效了：到本仓库的 Releases / Issues 里看看有没有人补新链接，或者自己搜「微信 4.1.15.56 Windows 安装包」，**务必要是 4.1.15 这一版**。
+- 装完之后**不要点升级**（升到 4.2 的 UIA 树就读不到了，只能卸载重装）。
 
 ### 1.3 打开「独立聊天窗口」
 
@@ -55,6 +72,9 @@ Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File 
 ```powershell
 git clone https://github.com/Dc-maker-dev/wxrpa-bridge.git
 cd wxrpa-bridge
+```
+
+> 没装 git？在仓库页面点绿色 **Code → Download ZIP**，解压后 `cd` 进那个目录，效果一样。
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -U pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt

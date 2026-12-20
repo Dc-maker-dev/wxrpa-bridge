@@ -63,39 +63,35 @@ CYBERBOSS_RUNTIME=claudecode
 
 其他可选项（`CYBERBOSS_CODEX_*`、`CYBERBOSS_WEIXIN_*`、行踪服务 `CYBERBOSS_LOCATION_*`）见 Cyberboss 仓库 README.zh-CN.md。
 
-## 4. 获取微信账号配置
+## 4. 手动创建微信账号配置（不用扫码）
 
-两种方式，**推荐先按官方流程跑一次 `npm run login` 生成账号文件**：
+用 wxrpa-bridge 时**不需要** `npm run login`（那是连官方 iLink 服务时扫码用的）。直接手写一个账号文件就行。
 
-```powershell
-cd cyberboss
-npm run login     # 终端里出二维码，微信扫码后会生成 ~/.cyberboss/accounts/<accountId>.json
-npm run accounts  # 查看本地已保存的账号
-```
-
-生成的 `accounts/<accountId>.json` 长这样（字段说明）：
+在 `%USERPROFILE%\.cyberboss\accounts\` 下新建一个 `<accountId>.json`，例如 `wxrpa-local.json`：
 
 ```json
 {
-  "accountId": "xxxxxxxx-im.bot",
-  "rawAccountId": "xxxxxxxx@im.bot",
-  "token": "...",
-  "baseUrl": "https://ilinkai.weixin.qq.com",
-  "userId": ""
+  "accountId": "wxrpa-local",
+  "rawAccountId": "wxrpa-local",
+  "token": "local-wxrpa",
+  "baseUrl": "http://127.0.0.1:49330",
+  "userId": "",
+  "savedAt": "2026-12-20T00:00:00.000Z"
 }
 ```
 
-### 换成 wxrpa-bridge
+要点：
 
-用记事本打开这个 json，把 `baseUrl` 改成：
+- **文件名（去掉 `.json`）就是 `accountId`**，两个保持一致
+- **`token` 必须是非空字符串**（Cyberboss 启动时会检查），但 wxrpa-bridge 并不校验它，随便填什么都行
+- **`baseUrl` 指向本地桥** `http://127.0.0.1:49330`
+- `userId` 留空即可
+- `.env` 里的 `CYBERBOSS_ALLOWED_USER_IDS` 设成和 `wxrpa_bridge.py` 里 `SENDER_ID` 一样的值（例如 `my-wechat-user-001`）
+- 如果 `accounts/` 里同时有多个账号文件，在 `.env` 里加一行 `CYBERBOSS_ACCOUNT_ID=wxrpa-local` 指定用哪个
 
-```json
-"baseUrl": "http://127.0.0.1:49330"
-```
+可以用 `npm run accounts` 确认账号读到了。
 
-其他字段不动。然后把 `.env` 里的 `CYBERBOSS_ALLOWED_USER_IDS` 设成和 `wxrpa_bridge.py` 里 `SENDER_ID` 一样的值（例如 `my-wechat-user-001`）。
-
-> 说明：wxrpa-bridge 模拟了 iLink 的那些 HTTP 端点（`/ilink/bot/getupdates` 长轮询、`/ilink/bot/sendmessage` 等），并不校验 token，所以 token 随便是什么都行。`npm run login` 的目的只是让 Cyberboss 把账号文件的结构按它期望的样子建出来。
+> 以后如果想改连官方 iLink 服务，再跑 `npm run login` 扫码生成官方账号即可，两者不冲突。
 
 ## 5. 启动
 

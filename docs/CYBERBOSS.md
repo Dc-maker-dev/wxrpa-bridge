@@ -93,7 +93,7 @@ npm run accounts  # 查看本地已保存的账号
 "baseUrl": "http://127.0.0.1:49330"
 ```
 
-其他字段不动。然后把 `.env` 里的 `CYBERBOSS_ALLOWED_USER_IDS` 设成和 `wxrpa_bridge.py` 里 `SENDER_ID` 一样的值（例如 `o9cq80zBGh4rQ84mhhqscbk1JKHA@im.wechat`）。
+其他字段不动。然后把 `.env` 里的 `CYBERBOSS_ALLOWED_USER_IDS` 设成和 `wxrpa_bridge.py` 里 `SENDER_ID` 一样的值（例如 `my-wechat-user-001`）。
 
 > 说明：wxrpa-bridge 模拟了 iLink 的那些 HTTP 端点（`/ilink/bot/getupdates` 长轮询、`/ilink/bot/sendmessage` 等），并不校验 token，所以 token 随便是什么都行。`npm run login` 的目的只是让 Cyberboss 把账号文件的结构按它期望的样子建出来。
 

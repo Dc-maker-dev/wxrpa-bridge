@@ -93,7 +93,8 @@ def main():
     cap = m.describe_image(out)
     log("caption:", repr(cap)[:500] if cap else None)
     if cap:
-        open(r"C:\Users\USER\wxrpa_caption_out.txt", "w", encoding="utf-8").write(cap)
+        import tempfile
+        open(os.path.join(tempfile.gettempdir(), "wxrpa_caption_out.txt"), "w", encoding="utf-8").write(cap)
     log("all done")
 
 

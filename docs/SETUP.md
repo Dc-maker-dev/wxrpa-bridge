@@ -28,13 +28,13 @@
 - 方式一：设置 → 辅助功能 → 讲述人 → 打开
 - 方式二：`Win + Ctrl + Enter`
 
-打开后可以确认一下状态（PowerShell）：
+打开后确认它确实在跑：任务管理器里能看到 `Narrator.exe`，或者命令行里：
 
 ```powershell
-Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Weixin.exe" -ErrorAction SilentlyContinue
+tasklist | findstr /i narrator
 ```
 
-（不用管这项存不存在，只要讲述人是开着的即可，也可以看任务管理器里有没有 `Narrator.exe`。）
+（讲述人开着会一直读屏，嫌吵可以把声音调小或把「语音」里的朗读选项关掉，但进程别退。）
 
 ### 1.2 安装微信 4.1.15.56 并登录小号
 
@@ -92,7 +92,7 @@ py -3.13 -m venv .venv
 |---|---|---|
 | `FRIEND` | 独立聊天窗口的标题（对方的备注名） | `"Lucia"` |
 | `SELF_NAME` | 你自己（小号）的昵称 | `"Hycia"` |
-| `SENDER_ID` | 一个你自己起的字符串，代表这条会话 | `"o9cq80zBGh4rQ84mhhqscbk1JKHA@im.wechat"`（可随意自定义，只要和 cyberboss 那边一致） |
+| `SENDER_ID` | 一个你自己起的字符串，代表这条会话 | `"my-wechat-user-001"`（可随意自定义一个字符串，只要和 cyberboss 那边一致） |
 | `PORT` | 桥的端口，默认 49330，不冲突就不用动 | `49330` |
 
 ### `wxrpa_media.py`
@@ -125,7 +125,7 @@ $env:DEEPSEEK_VISION_MODEL = "deepseek-flash"            # 默认值，可换别
 
 | 常量 | 改成什么 | 说明 |
 |---|---|---|
-| `RELAY_ENV` | 外部鉴权 env 文件 | 可选，不用发图功能可以不动 |
+| 环境变量 `WXRPA_RELAY_ENV` | 指向含 `RELAY_SECRET=...` 的 .env | 可选，不用发图功能可以不动 |
 
 ---
 

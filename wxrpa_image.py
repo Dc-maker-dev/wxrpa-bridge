@@ -5,16 +5,20 @@ import ctypes
 import hmac
 import io
 import json
+import os
 import re
 import time
 import warnings
 from pathlib import Path
 
 MAX_DATA_URL = 2_100_000
-RELAY_ENV = Path('D:/path/to/my-app/body/newweb/backend/.env')
+# 可选：发图鉴权用的 .env 文件（里面要有 RELAY_SECRET=...）；不设就不启用鉴权
+RELAY_ENV = Path(os.environ['WXRPA_RELAY_ENV']) if os.environ.get('WXRPA_RELAY_ENV') else None
 
 
 def authorized(header):
+    if RELAY_ENV is None:
+        return False
     try:
         value = re.search(r'^\s*RELAY_SECRET\s*=\s*(.+?)\s*$', RELAY_ENV.read_text(encoding='utf-8-sig'), re.M)
     except OSError:

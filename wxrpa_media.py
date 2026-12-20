@@ -27,11 +27,7 @@ KEY_FILE = os.path.join(HERE, "image_aes_key.txt")
 EMOTICON_KEY_FILE = os.path.join(HERE, "emoticon_key.txt")
 EMOTICON_GLOB = os.path.join(WECHAT_ROOT, "*", "cache", "*", "Emoticon", "*", "*")
 MEDIA_DIR = os.path.join(HERE, "media")
-DESCRIBE_SCRIPT = os.environ.get("WXRPA_DESCRIBE_SCRIPT") or (
-    os.path.join(HERE, "describe_image.py")
-    if os.path.exists(os.path.join(HERE, "describe_image.py"))
-    else r"D:\path\to\my-app\scripts\describe_image.py"
-)
+DESCRIBE_SCRIPT = os.environ.get("WXRPA_DESCRIBE_SCRIPT") or os.path.join(HERE, "describe_image.py")
 
 V2_MAGIC = b"\x07\x08V2\x08\x07"
 V1_MAGIC = b"\x07\x08V1\x08\x07"
@@ -321,7 +317,10 @@ def find_aes_key(force=False):
 # ---------------- 识图 ----------------
 
 def describe_image(path: str, ocr=False):
-    """调用现有识图脚本（deepseek 原生视觉）→ 文字描述"""
+    """调用识图脚本（默认同目录 describe_image.py）→ 文字描述"""
+    if not os.path.exists(DESCRIBE_SCRIPT):
+        _log("describe_image: script not found:", DESCRIBE_SCRIPT)
+        return None
     try:
         r = subprocess.run([sys.executable, DESCRIBE_SCRIPT, path, "--engine", "deepseek", "--compact"]
                            + (["--ocr"] if ocr else []),

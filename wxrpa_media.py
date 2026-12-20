@@ -27,7 +27,11 @@ KEY_FILE = os.path.join(HERE, "image_aes_key.txt")
 EMOTICON_KEY_FILE = os.path.join(HERE, "emoticon_key.txt")
 EMOTICON_GLOB = os.path.join(WECHAT_ROOT, "*", "cache", "*", "Emoticon", "*", "*")
 MEDIA_DIR = os.path.join(HERE, "media")
-DESCRIBE_SCRIPT = r"D:\path\to\my-app\scripts\describe_image.py"
+DESCRIBE_SCRIPT = os.environ.get("WXRPA_DESCRIBE_SCRIPT") or (
+    os.path.join(HERE, "describe_image.py")
+    if os.path.exists(os.path.join(HERE, "describe_image.py"))
+    else r"D:\path\to\my-app\scripts\describe_image.py"
+)
 
 V2_MAGIC = b"\x07\x08V2\x08\x07"
 V1_MAGIC = b"\x07\x08V1\x08\x07"

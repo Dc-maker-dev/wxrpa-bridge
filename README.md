@@ -26,6 +26,7 @@ wxrpa_bridge.py  ── UIA (pywinauto) ──►  微信独立聊天窗口（�
 |---|---|
 | `wxrpa_bridge.py` | 主桥。读：每 ~0.6s 读聊天列表整列快照，与上一张快照按内容对齐（**不能用 runtime_id 去重**，值域窄会撞号 → 漏消息）。发：`set_text` + `Alt+S`，验证后重试 3 次。窗口停靠屏幕外（`park_window`）。 |
 | `wxrpa_media.py` | 收到图片/表情包后的解密与识图：`.dat`（V2 = AES-128-ECB + 尾段单字节 XOR；解出 `wxgf` 则抽 HEVC 流 → ffmpeg 第一帧）；表情缓存是 AES-128-CBC（key=IV，seed 从 Weixin.exe 内存扫，缓存到 `emoticon_key.txt`）。AES key 从 Weixin.exe 进程内存扫，缓存到 `image_aes_key.txt`（重登会变，失效自动重扫）。 |
+| `describe_image.py` | 识图脚本（OpenAI 兼容视觉接口，默认 DeepSeek）：图片 → 中文描述 / OCR。环境变量 `DEEPSEEK_API_KEY`、`DEEPSEEK_BASE_URL`、`DEEPSEEK_VISION_MODEL`；`wxrpa_media.py` 默认调用同目录这份，也可用 `WXRPA_DESCRIBE_SCRIPT` 换别的。 |
 | `wxrpa_watchdog.py` | 看门狗：`heartbeat.txt` 心跳（>75s 不更新 → 重启桥）+ 端口检查 + 每 60s 用独立新进程抽查聊天窗口最后一条与桥内 `last_text` 是否一致（连续 2 次不一致 → 重启桥）。桥重启后靠 `last_text.txt` 把断档期间的消息补回来。 |
 | `wxrpa_image.py` | `/dwell/send-image`：把外部发来的 data-url 图片贴进微信输入框（剪贴板 + Ctrl+V + Alt+S）发出去。 |
 | `wxrpa_moments.py` | 微信朋友圈：`list` / `post` / `like` / `comment` / `reply` / `shot`。详细教程见 [docs/MOMENTS.md](docs/MOMENTS.md)。 |

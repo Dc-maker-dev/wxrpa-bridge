@@ -80,7 +80,26 @@ py -3.13 -m venv .venv
 | 常量 | 改成什么 | 说明 |
 |---|---|---|
 | `WECHAT_ROOT` | 微信聊天文件根目录 | 例如 `D:\微信\xwechat_files`（微信设置 → 文件管理 里能看到实际路径） |
-| `DESCRIBE_SCRIPT` | 识图脚本路径 | 可选；不配的话图片/表情只会收到「[她发了一张图片]」这种占位文本 |
+| `DESCRIBE_SCRIPT` | 识图脚本路径 | 仓库自带 `describe_image.py`，默认用同目录那份，不用改；想换自己的脚本就设环境变量 `WXRPA_DESCRIBE_SCRIPT` |
+
+### 识图脚本（describe_image.py）配置
+
+仓库根目录的 `describe_image.py` 会把收到的图片/表情包交给一个 OpenAI 兼容的视觉模型写成中文描述。用环境变量配置：
+
+```powershell
+$env:DEEPSEEK_API_KEY = "你的视觉模型 API key"
+$env:DEEPSEEK_BASE_URL = "https://api.deepseek.com"     # 可换成任何 OpenAI 兼容地址
+$env:DEEPSEEK_VISION_MODEL = "deepseek-flash"            # 默认值，可换别的视觉模型
+```
+
+可以单独测一下：
+
+```powershell
+.\.venv\Scripts\python.exe describe_image.py "D:\某张图.png" --compact
+.\.venv\Scripts\python.exe describe_image.py "D:\某张图.png" --ocr
+```
+
+不配的话，图片/表情仍能收到，只是内容会退化成「[她发了一张图片]」这类占位文本。
 
 ### `wxrpa_image.py`
 
